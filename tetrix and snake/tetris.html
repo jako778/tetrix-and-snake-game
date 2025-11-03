@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="kk">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Тетрис — Ойын</title>
+<style>
+:root{--bg:#030411;--panel:#071026;--accent:#6ee7ff;--accent2:#b27cff;--muted:#94a0b8}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial;color:#eaf7ff;background:linear-gradient(180deg,#02030a,#041025)}
+.container{padding:12px;max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:10px;align-items:center}
+.header{width:100%;display:flex;justify-content:space-between;align-items:center}
+.title{font-weight:800;font-size:18px}
+.controls{display:flex;gap:8px}
+.btn{background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.04);color:#eaf7ff;padding:8px 10px;border-radius:10px;font-weight:700}
+.status{display:flex;gap:12px}
+.panel{background:var(--panel);padding:8px;border-radius:8px;text-align:center;min-width:72px}
+.panel h4{margin:0;font-size:12px;color:var(--muted)}
+.big{font-size:18px;font-weight:800;color:var(--accent)}
+.board-wrap{display:flex;gap:14px;align-items:flex-start;justify-content:center;width:100%}
+canvas{background:linear-gradient(180deg,#061226,#04101b);border-radius:10px;display:block;touch-action:none}
+.side{display:flex;flex-direction:column;gap:10px;align-items:center}
+.small-canvas{background:#061226;padding:8px;border-radius:8px}
+.info{font-size:13px;color:var(--muted);text-align:center}
+.dpad{display:grid;grid-template-columns:56px 56px 56px;grid-template-rows:56px 56px 56px;gap:8px;margin-top:8px}
+.dpad button{width:56px;height:56px;border-radius:10px;border:0;background:linear-gradient(90deg, rgba(255,255,255,0.02), transparent);color:#eaf7ff;font-weight:700}
+.dpad .blank{visibility:hidden}
+.footer{font-size:13px;color:var(--muted);margin-top:6px}
+@media (max-width:700px){
+  .board-wrap{flex-direction:column;align-items:center}
+  .side{flex-direction:row;gap:10px}
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <div class="title">🎮 Тетрис</div>
+    <div class="controls">
+      <button class="btn" id="startBtn">Старт</button>
+      <button class="btn" id="pauseBtn">Пауза</button>
+      <a class="btn" href="index.html">← Меню</a>
+    </div>
+  </div>
+
+  <div class="status">
+    <div class="panel"><h4>Счёт</h4><div id="score" class="big">0</div></div>
+    <div class="panel"><h4>Рекорд</h4><div id="hi" class="big">0</div></div>
+    <div class="panel"><h4>Деңгей</h4><div id="level" class="big">1</div></div>
+  </div>
+
+  <div class="board-wrap">
+    <canvas id="board" width="300" height="600" style="width:300px;height:600px"></canvas>
+
+    <div class="side">
+      <div class="small-canvas"><canvas id="next" width="120" height="120" style="width:120px;height:120px"></canvas></div>
+      <div class="small-canvas"><canvas id="hold" width="120" height="120" style="width:120px;height:120px"></canvas></div>
+    </div>
+  </div>
+
+  <div class="info">Басқару: экрандағы батырмалар, пернетақта немесе свайп. C — hold, Space — қатты түсіру</div>
+
+  <!-- on-screen controls -->
+  <div class="dpad" id="dpad">
+    <div class="blank"></div>
+    <button id="upBtn">↑</button>
+    <div class="blank"></div>
+    <button id="leftBtn">←</button>
+    <div class="blank"></div>
+    <button id="rightBtn">→</button>
+    <div class="blank"></div>
+    <button id="downBtn">↓</button>
+    <div class="blank"></div>
+  </div>
+
+  <div class="footer">Made for mobile — дыбыс қосулы</div>
+</div>
+
+<script>
+/* ---------- SIMPLE WEB AUDIO (click/score/gameover) ---------- */
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+const audioCtx = new AudioCtx();
+
+function beep(freq=440, time=0.06, type='sine', gain=0.12){
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.value = gain;
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start();
+  o.stop(audioCtx.currentTime + time);
+}
+
+function shortClick(){ beep(1000, 0.04, 'sine', 0.06); }
+function rotateSound(){ beep(800, 0.05, 'triangle', 0.08); }
+function scoreSound(){ beep(1200, 0.08, 'sawtooth', 0.12); }
+function loseSound(){ beep(220, 0.36, 'sine', 0.18); }
+
+/* ---------- GAME LOGIC (lightweight mobile tetris) ---------- */
+/* Grid */
+const COLS = 10, ROWS = 20;
+const BLOCK = 30; // pixel cell size for canvas internal drawing
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+canvas.width = COLS * BLOCK;
+canvas.height = ROWS * BLOCK;
+
+const nextCanvas = document.getElementById('next'), nextCtx = nextCanvas.getContext('2d');
+const holdCanvas = document.getElementById('hold'), holdCtx = holdCanvas.getContext('2d');
+
+const SHAPES = {
+  I: [[[1,1,1,1]], [[1],[1],[1],[1]]],
+  J: [[[1,0,0],[1,1,1]], [[1,1],[1,0],[1,0]], [[1,1,1],[0,0,1]], [[0,1],[0,1],[1,1]]],
+  L: [[[0,0,1],[1,1,1]], [[1,0],[1,0],[1,1]], [[1,1,1],[1,0,0]], [[1,1],[0,1],[0,1]]],
+  O: [[[1,1],[1,1]]],
+  S: [[[0,1,1],[1,1,0]], [[1,0],[1,1],[0,1]]],
+  T: [[[0,1,0],[1,1,1]], [[1,0],[1,1],[1,0]], [[1,1,1],[0,1,0]], [[0,1],[1,1],[0,1]]],
+  Z: [[[1,1,0],[0,1,1]], [[0,1],[1,1],[1,0]]]
+};
+const COLORS = { I:'#5be6ff', J:'#6f8cff', L:'#ffb870', O:'#ffd66b', S:'#7ef29a', T:'#c07ef2', Z:'#ff7f7f' };
+
+function createMatrix(r,c){ return Array.from({length:r}, ()=> Array(c).fill(0)); }
+let field = createMatrix(ROWS,COLS);
+
+let current = null, nextQueue = [], holdPiece = null, canHold = true;
+let score = 0, level = 1, linesCleared = 0, dropInterval = 700, dropTimer = null;
+let gameOverFlag = false, paused = false;
+
+/* helpers */
+function randKey(){ const k = Object.keys(SHAPES); return k[Math.floor(Math.random()*k.length)]; }
+function fillQueue(){ let bag = Object.keys(SHAPES).slice(); for(let i=bag.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [bag[i],bag[j]]=[bag[j],bag[i]];} nextQueue.push(...bag); }
+
+function spawn(){
+  if(nextQueue.length < 3) fillQueue();
+  const id = nextQueue.shift();
+  current = { id, rot:0, shape: SHAPES[id][0], r: -1, c: Math.floor((COLS - SHAPES[id][0][0].length)/2), rotMax: SHAPES[id].length };
+  canHold = true;
+  if(collision(current.r+1,current.c,current.shape)){ gameOver(); }
+  draw();
+  drawNext(); drawHold();
+}
+
+function collision(r,c,shape){
+  for(let y=0;y<shape.length;y++){
+    for(let x=0;x<shape[y].length;x++){
+      if(shape[y][x]){
+        const ny = r + y; const nx = c + x;
+        if(nx<0||nx>=COLS||ny>=ROWS) return true;
+        if(ny>=0 && field[ny][nx]) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function lockPiece(){
+  const s = current.shape;
+  for(let y=0;y<s.length;y++) for(let x=0;x<s[y].length;x++) if(s[y][x]){
+    const ny = current.r + y; const nx = current.c + x;
+    if(ny>=0 && ny<ROWS && nx>=0 && nx<COLS) field[ny][nx] = current.id;
+  }
+  clearLines();
+  spawn();
+}
+
+function clearLines(){
+  let lines = 0;
+  for(let y=ROWS-1;y>=0;y--){
+    if(field[y].every(v=>v!==0)){ field.splice(y,1); field.unshift(new Array(COLS).fill(0)); lines++; y++; }
+  }
+  if(lines>0){
+    linesCleared += lines; const pointsMap = {1:40,2:100,3:300,4:1200}; score += (pointsMap[lines]||lines*100)*level;
+    document.getElementById('score').textContent = score;
+    scoreSound();
+    const newLevel = Math.floor(linesCleared/10)+1; if(newLevel!==level){ level=newLevel; document.getElementById('level').textContent = level; dropInterval = Math.max(120, 700 - (level-1)*60); restartTimer(); }
+    const hi = Number(localStorage.getItem('tetris-hi')||0); if(score>hi){ localStorage.setItem('tetris-hi', score); document.getElementById('hi').textContent = score; }
+  }
+}
+
+function rotate(dir=1){
+  if(!current) return;
+  const old = current.rot;
+  current.rot = (current.rot + dir + current.rotMax) % current.rotMax;
+  current.shape = SHAPES[current.id][current.rot];
+  const kicks = [0,1,-1,2,-2];
+  let ok=false;
+  for(const k of kicks){ if(!collision(current.r,current.c+k,current.shape)){ current.c += k; ok=true; break;} }
+  if(!ok){ current.rot = old; current.shape = SHAPES[current.id][current.rot]; }
+  rotateSound(); draw();
+}
+
+function hardDrop(){
+  if(!current) return;
+  while(!collision(current.r+1,current.c,current.shape)) current.r++;
+  lockPiece();
+  draw();
+}
+
+function move(dx){
+  if(!current) return;
+  if(!collision(current.r,current.c+dx,current.shape)){ current.c += dx; shortClick(); draw(); }
+}
+
+function stepDown(){
+  if(!current) return;
+  if(!collision(current.r+1,current.c,current.shape)){ current.r++; }
+  else { lockPiece(); }
+  draw();
+}
+
+function hold(){
+  if(!current || !canHold) return;
+  if(!holdPiece){ holdPiece = current.id; spawn(); }
+  else {
+    const tmp = holdPiece; holdPiece = current.id;
+    current = { id: tmp, rot:0, shape: SHAPES[tmp][0], r:-1, c: Math.floor((COLS - SHAPES[tmp][0][0].length)/2), rotMax: SHAPES[tmp].length };
+    if(collision(current.r+1,current.c,current.shape)){ gameOver(); return; }
+  }
+  canHold = false;
+  draw(); drawHold(); drawNext();
+  shortClick();
+}
+
+/* drawing */
+function drawCell(x,y,id,ctx,scale=1){
+  const col = COLORS[id] || '#333';
+  ctx.fillStyle = col;
+  ctx.fillRect(x*BLOCK/scale + 1, y*BLOCK/scale + 1, BLOCK/scale - 2, BLOCK/scale - 2);
+  ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 2/scale;
+  ctx.strokeRect(x*BLOCK/scale + 1, y*BLOCK/scale + 1, BLOCK/scale - 2, BLOCK/scale - 2);
+}
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  // field
+  for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++) if(field[y][x]) drawCell(x,y,field[y][x],ctx);
+  // current
+  if(current){
+    const s=current.shape; for(let y=0;y<s.length;y++) for(let x=0;x<s[y].length;x++) if(s[y][x]) drawCell(current.c+x,current.r+y,current.id,ctx);
+  }
+  // grid lines subtle
+  ctx.strokeStyle='rgba(255,255,255,0.03)'; ctx.lineWidth=1;
+  for(let i=0;i<=COLS;i++){ ctx.beginPath(); ctx.moveTo(i*BLOCK,0); ctx.lineTo(i*BLOCK,ROWS*BLOCK); ctx.stroke(); }
+  for(let i=0;i<=ROWS;i++){ ctx.beginPath(); ctx.moveTo(0,i*BLOCK); ctx.lineTo(COLS*BLOCK,i*BLOCK); ctx.stroke(); }
+}
+
+function drawNext(){
+  nextCtx.clearRect(0,0,nextCanvas.width,nextCanvas.height);
+  if(nextQueue.length===0) return;
+  const id = nextQueue[0]; const shape = SHAPES[id][0];
+  const cell = Math.floor(nextCanvas.width / (Math.max(shape.length, shape[0].length) + 2));
+  const ox = Math.floor((nextCanvas.width - shape[0].length*cell)/2);
+  const oy = Math.floor((nextCanvas.height - shape.length*cell)/2);
+  for(let y=0;y<shape.length;y++) for(let x=0;x<shape[y].length;x++) if(shape[y][x]){
+    nextCtx.fillStyle = COLORS[id]; nextCtx.fillRect(ox + x*cell + 2, oy + y*cell + 2, cell-4, cell-4);
+  }
+}
+
+function drawHold(){
+  holdCtx.clearRect(0,0,holdCanvas.width,holdCanvas.height);
+  if(!holdPiece) return;
+  const id = holdPiece; const shape = SHAPES[id][0];
+  const cell = Math.floor(holdCanvas.width / (Math.max(shape.length, shape[0].length) + 2));
+  const ox = Math.floor((holdCanvas.width - shape[0].length*cell)/2);
+  const oy = Math.floor((holdCanvas.height - shape.length*cell)/2);
+  for(let y=0;y<shape.length;y++) for(let x=0;x<shape[y].length;x++) if(shape[y][x]){
+    holdCtx.fillStyle = COLORS[id]; holdCtx.fillRect(ox + x*cell + 2, oy + y*cell + 2, cell-4, cell-4);
+  }
+}
+
+/* timers etc */
+function restartTimer(){ clearInterval(dropTimer); dropTimer = setInterval(()=>{ stepDown(); }, dropInterval); }
+function startGame(){
+  if(!current || gameOverFlag){ field = createMatrix(ROWS,COLS); nextQueue=[]; fillQueue(); fillQueue(); score=0; level=1; linesCleared=0; dropInterval=700; gameOverFlag=false; paused=false; holdPiece=null; canHold=true;
+    document.getElementById('score').textContent = score; document.getElementById('level').textContent = level;
+    const hi = Number(localStorage.getItem('tetris-hi')||0); document.getElementById('hi').textContent = hi;
+    spawn(); restartTimer(); }
+}
+function pauseToggle(){ if(gameOverFlag) return; paused=!paused; document.getElementById('pauseBtn').textContent = paused? 'Ұрың' : 'Пауза'; if(paused) clearInterval(dropTimer); else restartTimer(); }
+function gameOver(){ clearInterval(dropTimer); gameOverFlag=true; loseSound(); drawOverlay('Ойын аяқталды', 'Старт — қайта бастау'); const hi = Number(localStorage.getItem('tetris-hi')||0); if(score>hi){ localStorage.setItem('tetris-hi', score); document.getElementById('hi').textContent = score; } }
+
+function drawOverlay(title, sub){
+  ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#fff'; ctx.textAlign='center';
+  ctx.font='bold 28px Arial'; ctx.fillText(title, canvas.width/2, canvas.height/2 - 10);
+  ctx.font='14px Arial'; ctx.fillText(sub, canvas.width/2, canvas.height/2 + 18);
+}
+
+/* events */
+document.getElementById('startBtn').addEventListener('click', ()=>{ audioCtx.resume(); startGame(); });
+document.getElementById('pauseBtn').addEventListener('click', ()=> pauseToggle());
+
+document.addEventListener('keydown', e=>{
+  if(gameOverFlag && e.code==='Space'){ startGame(); return; }
+  if(e.key==='ArrowLeft') move(-1);
+  if(e.key==='ArrowRight') move(1);
+  if(e.key==='ArrowUp') rotate(1);
+  if(e.key==='ArrowDown') stepDown();
+  if(e.code==='Space'){ hardDrop(); }
+  if(e.key.toLowerCase()==='c') hold();
+  if(e.key.toLowerCase()==='p') pauseToggle();
+});
+
+document.getElementById('leftBtn').addEventListener('touchstart', ()=>{ move(-1); });
+document.getElementById('rightBtn').addEventListener('touchstart', ()=>{ move(1); });
+document.getElementById('upBtn').addEventListener('touchstart', ()=>{ rotate(1); });
+document.getElementById('downBtn').addEventListener('touchstart', ()=>{ stepDown(); });
+
+/* simple swipe for mobile: left/right/up/down */
+let touchStartX=0, touchStartY=0;
+canvas.addEventListener('touchstart', e=>{ audioCtx.resume(); const t=e.changedTouches[0]; touchStartX=t.clientX; touchStartY=t.clientY; }, {passive:true});
+canvas.addEventListener('touchend', e=>{ const t=e.changedTouches[0]; const dx = t.clientX - touchStartX; const dy = t.clientY - touchStartY; if(Math.abs(dx)>Math.abs(dy) && Math.abs(dx)>20){ if(dx>0) move(1); else move(-1);} else if(Math.abs(dy)>20){ if(dy>0) stepDown(); else rotate(1); } }, {passive:true});
+
+/* init */
+document.getElementById('hi').textContent = Number(localStorage.getItem('tetris-hi')||0);
+draw(); drawNext(); drawHold();
+</script>
+</body>
+</html>

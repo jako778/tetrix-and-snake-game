@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="kk">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Ойындар — Тетрис & Жылан</title>
+<style>
+  :root{
+    --bg:#05060a; --neon1:#6ee7ff; --neon2:#b27cff; --muted:#98a0b3;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:radial-gradient(600px 300px at 10% 10%, rgba(110,231,255,0.04), transparent), linear-gradient(180deg,#03040a,#070811);font-family:Inter,system-ui,Segoe UI,Arial;color:#e7eef8}
+  .wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+  .card{width:100%;max-width:520px;background:linear-gradient(180deg,rgba(255,255,255,0.03),transparent);border-radius:16px;padding:28px;text-align:center;box-shadow:0 10px 40px rgba(2,6,23,0.6)}
+  h1{margin:0 0 8px 0;font-size:28px;letter-spacing:0.4px}
+  p{color:var(--muted);margin:0 0 18px 0}
+  .buttons{display:grid;gap:14px}
+  .btn{
+    display:flex;align-items:center;justify-content:center;gap:10px;padding:16px;border-radius:14px;font-size:18px;font-weight:700;
+    background:linear-gradient(90deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01));
+    border:1px solid rgba(255,255,255,0.06); color:#eafcff; text-decoration:none;
+    box-shadow:0 6px 18px rgba(86,120,255,0.06), inset 0 -2px 40px rgba(0,0,0,0.2);
+  }
+  .btn.tetris{background:linear-gradient(90deg, rgba(110,231,255,0.06), rgba(178,124,255,0.02)); border-color: rgba(110,231,255,0.12)}
+  .btn.snake{background:linear-gradient(90deg, rgba(178,124,255,0.06), rgba(110,231,255,0.02)); border-color: rgba(178,124,255,0.12)}
+  .small{font-size:13px;color:var(--muted);margin-top:12px}
+  footer{margin-top:16px;color:var(--muted);font-size:13px}
+  @media (max-width:420px){ .card{padding:18px} .btn{font-size:16px;padding:14px} h1{font-size:22px} }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Ойындар</h1>
+      <p>Таңда: жоғары сапалы мобильді нұсқалар — дыбыстар және сенсорлық басқару бар.</p>
+
+      <div class="buttons">
+        <a class="btn tetris" href="tetris.html">🎮 Тетрис ойнау</a>
+        <a class="btn snake" href="snake.html">🐍 Жылан ойнау</a>
+      </div>
+
+      <div class="small">Ескерту: сайтты телефонда толық экранда пайдаланғанда жақсы көрінеді (Add to Home screen ұсыныс). Режим: портрет (vertical).</div>
+      <footer>Жасалған — жеңіл әрі жылдам мобильді ойындар</footer>
+    </div>
+  </div>
+</body>
+</html>
